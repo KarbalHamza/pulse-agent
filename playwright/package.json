@@ -1,0 +1,15 @@
+{
+  "name": "pulse-playwright",
+  "version": "1.0.0",
+  "description": "Pulse - Playwright synthetic testing scripts",
+  "scripts": {
+    "test:full": "node scripts/fullFlow.js",
+    "test:checkout": "node scripts/checkoutFlow.js",
+    "test:capture": "node scripts/visualCapture.js",
+    "install-browsers": "npx playwright install chromium"
+  },
+  "dependencies": {
+    "playwright": "^1.38.0",
+    "dotenv": "^16.3.1"
+  }
+}

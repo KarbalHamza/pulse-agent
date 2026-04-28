@@ -1,0 +1,36 @@
+{
+  "name": "pulse-backend",
+  "version": "1.0.0",
+  "description": "Pulse - Shopify Store Monitoring Backend",
+  "main": "src/app.js",
+  "scripts": {
+    "start": "node src/app.js",
+    "dev": "nodemon src/app.js",
+    "migrate": "node src/db/migrate.js"
+  },
+  "dependencies": {
+    "express": "^4.18.2",
+    "mysql2": "^3.6.0",
+    "bullmq": "^4.12.0",
+    "ioredis": "^5.3.2",
+    "axios": "^1.5.0",
+    "dotenv": "^16.3.1",
+    "winston": "^3.11.0",
+    "express-validator": "^7.0.1",
+    "helmet": "^7.0.0",
+    "cors": "^2.8.5",
+    "express-rate-limit": "^7.1.0",
+    "nodemailer": "^6.9.5",
+    "@slack/web-api": "^6.10.0",
+    "crypto": "^1.0.1",
+    "sharp": "^0.32.5",
+    "pixelmatch": "^5.3.0",
+    "pngjs": "^7.0.0",
+    "uuid": "^9.0.0",
+    "jsonwebtoken": "^9.0.2",
+    "bcryptjs": "^2.4.3"
+  },
+  "devDependencies": {
+    "nodemon": "^3.0.1"
+  }
+}

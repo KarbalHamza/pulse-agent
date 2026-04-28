@@ -1,0 +1,194 @@
+version: '3.9'
+
+services:
+  # ----------------------------------------------------------------
+  # MySQL — primary datastore
+  # ----------------------------------------------------------------
+  mysql:
+    image: mysql:8.0
+    container_name: pulse_mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-pulserootpass}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-pulse}
+      MYSQL_USER: ${MYSQL_USER:-pulse}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-pulsepass}
+    ports:
+      - '${MYSQL_PORT:-3306}:3306'
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./backend/src/db/migrations:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ['CMD', 'mysqladmin', 'ping', '-h', 'localhost', '-u', 'root', '--password=${MYSQL_ROOT_PASSWORD:-pulserootpass}']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks:
+      - pulse_net
+
+  # ----------------------------------------------------------------
+  # Redis — job queue and cache
+  # ----------------------------------------------------------------
+  redis:
+    image: redis:7.2-alpine
+    container_name: pulse_redis
+    restart: unless-stopped
+    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:-}
+    ports:
+      - '${REDIS_PORT:-6379}:6379'
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - pulse_net
+
+  # ----------------------------------------------------------------
+  # Backend — Node.js REST API
+  # ----------------------------------------------------------------
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: pulse_backend
+    restart: unless-stopped
+    ports:
+      - '${BACKEND_PORT:-4000}:4000'
+    environment:
+      NODE_ENV: ${NODE_ENV:-production}
+      PORT: 4000
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_NAME: ${MYSQL_DATABASE:-pulse}
+      DB_USER: ${MYSQL_USER:-pulse}
+      DB_PASS: ${MYSQL_PASSWORD:-pulsepass}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+      JWT_SECRET: ${JWT_SECRET:-changeme_jwt_secret}
+      SHOPIFY_API_KEY: ${SHOPIFY_API_KEY:-}
+      SHOPIFY_API_SECRET: ${SHOPIFY_API_SECRET:-}
+      AI_ENGINE_URL: http://ai-engine:8000
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD', 'curl', '-f', 'http://localhost:4000/health']
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    networks:
+      - pulse_net
+    volumes:
+      - storage_data:/app/storage
+
+  # ----------------------------------------------------------------
+  # Workers — BullMQ job processors
+  # ----------------------------------------------------------------
+  workers:
+    build:
+      context: ./workers
+      dockerfile: Dockerfile
+    container_name: pulse_workers
+    restart: unless-stopped
+    environment:
+      NODE_ENV: ${NODE_ENV:-production}
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_NAME: ${MYSQL_DATABASE:-pulse}
+      DB_USER: ${MYSQL_USER:-pulse}
+      DB_PASS: ${MYSQL_PASSWORD:-pulsepass}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+      AI_ENGINE_URL: http://ai-engine:8000
+      AI_ENGINE_TIMEOUT: ${AI_ENGINE_TIMEOUT:-15000}
+      SCREENSHOT_DIR: /app/storage/screenshots
+      SLACK_BOT_TOKEN: ${SLACK_BOT_TOKEN:-}
+      SLACK_ALERT_CHANNEL: ${SLACK_ALERT_CHANNEL:-#alerts}
+      SMTP_HOST: ${SMTP_HOST:-smtp.gmail.com}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURE: ${SMTP_SECURE:-false}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: ${SMTP_FROM:-"Pulse Monitor <alerts@pulse.app>"}
+      ALERT_EMAIL_TO: ${ALERT_EMAIL_TO:-}
+      SHOPIFY_API_VERSION: ${SHOPIFY_API_VERSION:-2024-01}
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - pulse_net
+    volumes:
+      - storage_data:/app/storage
+
+  # ----------------------------------------------------------------
+  # AI Engine — FastAPI anomaly detection
+  # ----------------------------------------------------------------
+  ai-engine:
+    build:
+      context: ./ai-engine
+      dockerfile: Dockerfile
+    container_name: pulse_ai_engine
+    restart: unless-stopped
+    ports:
+      - '${AI_ENGINE_PORT:-8000}:8000'
+    environment:
+      PORT: 8000
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      WORKERS: ${AI_ENGINE_WORKERS:-2}
+    healthcheck:
+      test: ['CMD', 'curl', '-f', 'http://localhost:8000/health']
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    networks:
+      - pulse_net
+
+  # ----------------------------------------------------------------
+  # Adminer — optional DB management UI
+  # ----------------------------------------------------------------
+  adminer:
+    image: adminer:4.8.1
+    container_name: pulse_adminer
+    restart: unless-stopped
+    ports:
+      - '${ADMINER_PORT:-8080}:8080'
+    environment:
+      ADMINER_DEFAULT_SERVER: mysql
+      ADMINER_DESIGN: pepa-linha
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks:
+      - pulse_net
+    profiles:
+      - tools
+
+# ----------------------------------------------------------------
+# Volumes
+# ----------------------------------------------------------------
+volumes:
+  mysql_data:
+    driver: local
+  redis_data:
+    driver: local
+  storage_data:
+    driver: local
+
+# ----------------------------------------------------------------
+# Networks
+# ----------------------------------------------------------------
+networks:
+  pulse_net:
+    driver: bridge
